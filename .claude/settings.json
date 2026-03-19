@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 -m pip list)",
+      "Bash(python3 -c \"import agentscope; print\\(agentscope.__file__\\)\")",
+      "WebSearch",
+      "WebFetch(domain:doc.agentscope.io)",
+      "WebFetch(domain:github.com)"
+    ]
+  }
+}
