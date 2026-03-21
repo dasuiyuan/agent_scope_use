@@ -4,7 +4,7 @@ from agentscope.agent import ReActAgent
 from agentscope.tool import Toolkit, ToolResponse
 from agentscope.message import Msg, TextBlock
 from agentscope.formatter import OpenAIChatFormatter  # 或其他 formatter
-from typing import List, Dict, Optional
+from typing import List, Dict, Optional, Callable
 import os
 import requests
 import json
@@ -164,67 +164,51 @@ class BoChaSearchManager:
         }
 
 
-# ============================================================
-# 工具函数
-# ============================================================
-
-def bocha_search(query: str, freshness: str = "noLimit",
-                 count: int = 10, round_num: int = 1) -> ToolResponse:
+def create_search_tools(manager: BoChaSearchManager):
     """
-    使用博查搜索网络信息。支持多轮搜索，每次调用记录搜索历史。
-
-    当需要获取实时信息、补充知识或验证事实时使用此工具。
-    可根据信息缺口进行多轮搜索，每轮使用不同的查询角度。
-
-    Args:
-        query: 优化后的搜索查询词。应具体、包含关键实体，去除口语化。
-               例如："2025年3月 北京 天气预报" 优于 "今天天气怎么样"
-        freshness: 信息时效性。可选值：
-                  - "oneDay": 最近24小时（新闻、股价、天气）
-                  - "oneWeek": 最近一周（热点事件、产品发布）
-                  - "oneMonth": 最近一月（评测、教程）
-                  - "oneYear": 最近一年（年度报告、统计数据）
-                  - "noLimit": 无限制（历史资料、百科知识）
-                  默认值为 "noLimit"
-        count: 返回结果数量，默认10条
-        round_num: 当前搜索轮次（1-3），用于追踪多轮搜索进度
-
-    Returns:
-        ToolResponse: 包含搜索结果的ToolResponse对象
+    为每个实例创建独立的工具函数
+    避免全局变量导致的串数据问题
     """
-    result_text = search_manager.search(
-        query=query,
-        freshness=freshness,
-        count=count,
-        round_num=round_num
-    )
 
-    return ToolResponse(
-        content=[TextBlock(type="text", text=result_text)],
-        is_last=True
-    )
+    def bocha_search(query: str, freshness: str = "noLimit",
+                     count: int = 10, round_num: int = 1) -> ToolResponse:
+        """
+        使用博查搜索网络信息。
 
+        Args:
+            query: 优化后的搜索查询词
+            freshness: 时效性(oneDay/oneWeek/oneMonth/oneYear/noLimit)
+            count: 返回数量
+            round_num: 当前轮次(1-3)
 
-def get_merged_results() -> ToolResponse:
-    """
-    获取融合后的多轮搜索结果。
+        Returns:
+            ToolResponse: 搜索结果
+        """
+        # 使用传入的 manager 实例，不是全局变量！
+        result_text = manager.search(
+            query=query,
+            freshness=freshness,
+            count=count,
+            round_num=round_num
+        )
 
-    当完成多轮搜索后，调用此工具整合所有轮次结果，去重排序后生成最终答案。
-    自动去除重复链接，按相关度排序，保留最多15条高质量结果。
+        return ToolResponse(
+            content=[TextBlock(type="text", text=result_text)],
+            is_last=True
+        )
 
-    Returns:
-        ToolResponse: 包含融合后完整搜索结果的ToolResponse对象
-    """
-    merged_text = search_manager.get_merged_context()
+    def get_merged_results() -> ToolResponse:
+        """
+        获取融合后的多轮搜索结果。
+        """
+        merged_text = manager.get_merged_context()
 
-    return ToolResponse(
-        content=[TextBlock(type="text", text=merged_text)],
-        is_last=True
-    )
+        return ToolResponse(
+            content=[TextBlock(type="text", text=merged_text)],
+            is_last=True
+        )
 
-
-# 全局搜索管理器（保持多轮状态）
-search_manager = BoChaSearchManager(api_key="sk-5ec37a878b63430c8e76ab88cb78811f")
+    return bocha_search, get_merged_results
 
 
 class AdvancedBoChaAgent(ReActAgent):
@@ -238,12 +222,21 @@ class AdvancedBoChaAgent(ReActAgent):
             model,  # ChatModelBase 实例
             formatter=None,  # FormatterBase 实例
             max_search_rounds: int = 3,
+            step_callback: Optional[Callable[[str, str, dict], None]] = None,
             **kwargs
     ):
+        # 每个实例独立的搜索管理器！
+        self.search_manager = BoChaSearchManager(api_key="sk-5ec37a878b63430c8e76ab88cb78811f")
+        self.max_rounds = max_search_rounds
+
+
+        # 为当前实例创建工具函数（闭包绑定）
+        bocha_search, get_merged = create_search_tools(self.search_manager)
+
         # 初始化工具集
         toolkit = Toolkit()
         toolkit.register_tool_function(bocha_search)
-        toolkit.register_tool_function(get_merged_results)
+        toolkit.register_tool_function(get_merged)
 
         # 如果没有提供 formatter，使用默认的 JsonFormatter
         if formatter is None:
@@ -310,12 +303,31 @@ Step 4 - 综合输出
         self.max_rounds = max_search_rounds
 
     def forward(self, x: Msg) -> Msg:
-        """重置状态并开始新搜索任务"""
-        global search_manager
-        search_manager = BoChaSearchManager()  # 新任务重置历史
+        """每次调用重置当前实例的搜索状态"""
+        # 重置当前实例的 manager，不影响其他实例！
+        self.search_manager = BoChaSearchManager(api_key="sk-5ec37a878b63430c8e76ab88cb78811f")
 
-        return super().forward(x)
+        # 重新创建工具函数（绑定新的 manager）
+        bocha_search, get_merged = create_search_tools(self.search_manager)
+        self.toolkit = Toolkit()
+        self.toolkit.register_tool_function(bocha_search)
+        self.toolkit.register_tool_function(get_merged)
+
+        if self.step_callback:
+            self.step_callback("task_start", "开始搜索", {
+                "query": x.content,
+                "max_rounds": self.max_rounds
+            })
+
+        result = super().__call__(x)
+
+        if self.step_callback:
+            self.step_callback("task_end", "搜索完成", {
+                "search_stats": self.search_manager.get_search_stats()
+            })
+
+        return result
 
     def get_search_report(self) -> Dict:
         """获取本次搜索的详细报告"""
-        return search_manager.get_search_stats()
+        return self.search_manager.get_search_stats()

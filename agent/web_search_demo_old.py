@@ -3,7 +3,7 @@ import asyncio
 
 from openai import base_url
 
-from agent.web_search_agent import AdvancedBoChaAgent
+from agent.web_search_agent_old import AdvancedBoChaAgent
 from agentscope.message import Msg
 from agentscope.model import DashScopeChatModel  # 或其他模型
 
@@ -45,6 +45,7 @@ async def demo():
 
     print(f"\n【最终回答】\n{response.content}")
     print(f"\n【搜索报告】{agent.get_search_report()}")
+
 
 
 if __name__ == "__main__":

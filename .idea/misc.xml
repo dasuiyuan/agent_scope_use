@@ -3,5 +3,5 @@
   <component name="Black">
     <option name="sdkName" value="/opt/homebrew/anaconda3/envs/agent_scope_use" />
   </component>
-  <component name="ProjectRootManager" version="2" project-jdk-name="/opt/homebrew/anaconda3/envs/agent_scope_use" project-jdk-type="Python SDK" />
+  <component name="ProjectRootManager" version="2" project-jdk-name="agentscope_use" project-jdk-type="Python SDK" />
 </project>
