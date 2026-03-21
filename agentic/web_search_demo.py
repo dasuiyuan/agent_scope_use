@@ -19,7 +19,7 @@ def create_jdy_qwen_model() -> OpenAIChatModel:
     return OpenAIChatModel(
         model_name="qwen3-32b",
         api_key="190ba3476f374e3b80beae2fbefcc13d",
-        stream=False,
+        stream=True,
         client_kwargs={
             "base_url": "https://inference-jdaip-cn-north-1.jdcloud.com/queue-810da73db1834f935beab758983266a5/gwapi/predict/jmt-prod-qwen3-32b/v1"
         },
@@ -43,7 +43,7 @@ def create_xiaojing_model() -> OpenAIChatModel:
 
 
 # 定义 post_print hook，用于流式打印消息
-def streaming_print_hook(
+def post_print_hook(
         self: AgentBase,
         kwargs: dict,
         output: None,
@@ -63,20 +63,36 @@ def streaming_print_hook(
 
 
 # 定义 pre_print hook，用于流式打印消息
-def streaming_pre_print_hook(
+def pre_print_hook(
         self: AgentBase,
         kwargs: dict
 ) -> None:
     """流式打印 hook - 每次消息打印时调用"""
     msg = kwargs["msg"]
     messsage_data = msg.to_dict()
-    for block in msg.get_content_blocks():
-        if block["type"] == "text":
-            print(f"printer】{block['text']}", end="", flush=True)
-        elif block["type"] == "thinking":
-            print(f"[思考中...] {block['text']}", end="", flush=True)
-        elif block["type"] == "tool_use":
-            print(f"[工具调用] {block['name']}", end="", flush=True)
+    # for block in msg.get_content_blocks():
+    #     if block["type"] == "text":
+    #         print(f"printer】{block['text']}", end="", flush=True)
+    #     elif block["type"] == "thinking":
+    #         print(f"[思考中...] {block['thinking']}", end="", flush=True)
+    #     elif block["type"] == "tool_use":
+    #         print(f"[工具调用] {block['name']}", end="", flush=True)
+
+
+# 定义 pre_print hook，用于流式打印消息
+def pre_reasoning_hook(
+        self: AgentBase,
+        kwargs: dict
+) -> None:
+    if "msg" in kwargs:
+        msg = kwargs["msg"]
+        for block in msg.get_content_blocks():
+            if block["type"] == "text":
+                print(f"printer】{block['text']}", end="", flush=True)
+            elif block["type"] == "thinking":
+                print(f"[思考中...] {block['text']}", end="", flush=True)
+            elif block["type"] == "tool_use":
+                print(f"[工具调用] {block['name']}", end="", flush=True)
 
 
 def cls_pre_reply_hook(
@@ -109,13 +125,6 @@ def cls_post_reply_hook(
 
 
 async def demo():
-    # 初始化模型实例（根据你的配置选择）
-    # model = DashScopeChatModel(
-    #     model_name="qwen-max",
-    #     api_key=os.getenv("DASHSCOPE_API_KEY"),
-    #     stream=True,
-    # )
-
     # 或者使用其他模型
     model = create_jdy_qwen_model()
 
@@ -130,8 +139,18 @@ async def demo():
     agent.register_instance_hook(
         hook_type="pre_print",
         hook_name="streaming_print",
-        hook=streaming_pre_print_hook,
+        hook=pre_print_hook,
     )
+    agent.register_instance_hook(
+        hook_type="post_print",
+        hook_name="streaming_print",
+        hook=post_print_hook
+    )
+
+    agent.register_instance_hook(
+        hook_type="pre_reasoning",
+        hook_name="pre_reasoning",
+        hook=pre_reasoning_hook)
 
     while True:
         # 交互式输入查询
